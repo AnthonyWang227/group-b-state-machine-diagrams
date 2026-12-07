@@ -1,27 +1,40 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { backend } from './editor/backend';
+import { isFilePickerCancelled, pickDocumentFile, writeDocumentFile, type DocumentFile } from './editor/browserFiles';
 import { DiagramCanvas } from './editor/DiagramCanvas';
 import { openPreset, presets } from './editor/presets';
 import {
   openExternalGraph,
   openSavedDocument,
   runAutoLayout,
-  trackLatestRequest,
   type OpenedDocument,
 } from './editor/session';
 import { useDiagramInteraction } from './editor/useDiagramInteraction';
 import type { LayoutComparison, LayoutMetrics, StateMachineDocument } from './types/graph';
+import { FileMenu } from './ui/FileMenu';
 import { MetricsPanel } from './ui/MetricsPanel';
 import { Toolbar } from './ui/Toolbar';
+import { UnsavedChangesDialog } from './ui/UnsavedChangesDialog';
 
-const SAVE_FILE_NAME = 'state-machine-layout.json';
+const UNTITLED = 'Untitled.json';
+
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function App() {
   const [doc, setDoc] = useState<StateMachineDocument | null>(null);
+  const [savedDoc, setSavedDoc] = useState<StateMachineDocument | null>(null);
+  const [file, setFile] = useState<DocumentFile | null>(null);
+  const [name, setName] = useState(UNTITLED);
+  const [pendingChange, setPendingChange] = useState<(() => void) | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const operationInProgress = useRef(false);
+  const openInput = useRef<HTMLInputElement>(null);
+  const dirty = doc !== savedDoc;
   const [comparison, setComparison] = useState<LayoutComparison | null>(null);
   const [status, setStatus] = useState({ text: '載入範例或匯入 JSON 開始。', isError: false });
   const notify = useCallback((text: string) => setStatus({ text, isError: false }), []);
-  const editor = useDiagramInteraction(doc, setDoc, notify);
+  const editor = useDiagramInteraction(doc, setDoc, notify, busy || pendingChange !== null);
   const lastMetrics = useRef<LayoutMetrics | null>(null);
   // Defer O(E^2) metric recomputation while actively dragging so large graphs stay responsive.
   const metrics = useMemo(() => {
@@ -38,50 +51,125 @@ export function App() {
   }, [doc, editor.isDragging]);
 
   const fail = (action: string, error: unknown) =>
-    setStatus({ text: `${action}失敗：${error instanceof Error ? error.message : String(error)}`, isError: true });
+    setStatus({ text: `${action}失敗：${errorMessage(error)}`, isError: true });
 
-  const open = (action: string, produce: () => OpenedDocument) => {
+  const runFileOperation = async (action: string, run: () => Promise<void>) => {
+    if (operationInProgress.current) return;
+    operationInProgress.current = true;
+    setBusy(true);
+    setSaveError(null);
     try {
-      const opened = produce();
-      setDoc(opened.doc);
-      setComparison(opened.comparison);
-      editor.reset();
-      editor.fitToView(opened.doc);
-      notify(opened.notice ?? `${action}完成。`);
+      await run();
     } catch (error) {
-      fail(action, error);
+      if (!isFilePickerCancelled(error)) {
+        fail(action, error);
+        if (pendingChange) setSaveError(errorMessage(error));
+      }
+    } finally {
+      operationInProgress.current = false;
+      setBusy(false);
     }
   };
 
-  const [startOpenRequest] = useState(trackLatestRequest);
+  const showDocument = (opened: OpenedDocument | null, message: string) => {
+    setDoc(opened?.doc ?? null);
+    setComparison(opened?.comparison ?? null);
+    editor.reset();
+    if (opened) editor.fitToView(opened.doc);
+    notify(opened?.notice ?? message);
+  };
 
-  const openFile = (action: string, file: File, parse: (text: string) => OpenedDocument) => {
-    // A file chosen earlier may finish reading later; it must not replace the newer choice.
-    const isLatest = startOpenRequest();
-    file.text().then(
-      (text) => {
-        if (isLatest()) open(action, () => parse(text));
-      },
-      (error: unknown) => {
-        if (isLatest()) fail(action, error);
-      },
-    );
+  const confirmReplacement = (change: () => void) => {
+    if (dirty) {
+      setSaveError(null);
+      setPendingChange(() => change);
+    } else {
+      change();
+    }
+  };
+
+  const replaceDocument = (
+    opened: OpenedDocument,
+    message: string,
+    nextName: string,
+    nextFile: DocumentFile | null = null,
+    isClean = nextFile !== null,
+  ) => {
+    confirmReplacement(() => {
+      setFile(nextFile);
+      setName(nextName);
+      setSavedDoc(isClean ? opened.doc : null);
+      showDocument(opened, message);
+    });
+  };
+
+  const newDocument = () => {
+    replaceDocument(openExternalGraph({ nodes: [], edges: [] }), '已建立新的狀態機圖。', UNTITLED, null, true);
   };
 
   const loadPreset = (index: number) => {
-    startOpenRequest(); // any file still being read is now out of date
-    open('載入範例', () => openPreset(presets[index]));
+    try {
+      const preset = presets[index];
+      replaceDocument(openPreset(preset), '載入範例完成。', preset.name);
+    } catch (error) {
+      fail('載入範例', error);
+    }
   };
 
-  const save = () => {
+  const readFile = async (source: File, external: boolean, handle?: FileSystemFileHandle) => {
+    const text = await source.text();
+    const opened = external ? openExternalGraph(text) : openSavedDocument(text);
+    // External inputs stay separate from the editable diagram file.
+    replaceDocument(
+      opened,
+      `${external ? '匯入' : '開啟'} ${source.name} 完成。`,
+      external ? source.name.replace(/\.json$/i, '-diagram.json') : source.name,
+      external ? null : { name: source.name, handle },
+    );
+  };
+
+  const openDocument = () => runFileOperation('開啟檔案', async () => {
+    const picked = await pickDocumentFile(() => openInput.current?.click());
+    if (picked) await readFile(picked.file, false, picked.handle);
+  });
+
+  const closeDocument = () => confirmReplacement(() => {
+    setSavedDoc(null);
+    setFile(null);
+    showDocument(null, '已關閉狀態機圖。');
+  });
+
+  const save = (saveAs = false, afterSave?: () => void) => runFileOperation(saveAs ? '另存新檔' : '儲存', async () => {
     if (!doc) return;
-    const url = URL.createObjectURL(new Blob([backend.exportDocument(doc)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = SAVE_FILE_NAME;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-    notify(`已匯出 ${SAVE_FILE_NAME}。`);
+    const documentId = doc.metadata?.documentId ?? (
+      crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, '0')).join('')
+    );
+    let saved = doc;
+    const suggestedName = saveAs ? name.replace(/\.json$/i, '-copy.json') : name;
+    const target = await writeDocumentFile(file, suggestedName, saveAs, (filename) => {
+      saved = { ...doc, metadata: { ...doc.metadata, documentId, documentName: filename } };
+      return backend.exportDocument(saved);
+    });
+    if (!target) return;
+    setFile(target);
+    setName(target.name);
+    setDoc(saved);
+    setSavedDoc(saved);
+    notify(target.handle ? `已儲存 ${target.name}。` : `已開始下載 ${target.name}。`);
+    if (afterSave) {
+      setPendingChange(null);
+      afterSave();
+    }
+  });
+
+  const autoLayout = () => {
+    if (!doc) return;
+    try {
+      showDocument(runAutoLayout(doc), '自動排版完成。');
+    } catch (error) {
+      fail('自動排版', error);
+    }
   };
 
   const modeHint =
@@ -98,19 +186,43 @@ export function App() {
       <header className="app-header">
         <h1>State Machine Diagram Layout Editor</h1>
       </header>
+      <FileMenu
+        hasDocument={doc !== null}
+        busy={busy}
+        name={doc ? name : null}
+        dirty={dirty}
+        onNew={newDocument}
+        onOpen={openDocument}
+        onClose={closeDocument}
+        onSave={() => save()}
+        onSaveAs={() => save(true)}
+      />
+      <input
+        ref={openInput}
+        type="file"
+        accept=".json,application/json"
+        aria-label="開啟狀態機圖"
+        hidden
+        onChange={(event) => {
+          const source = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (source) void runFileOperation('開啟檔案', () => readFile(source, false));
+        }}
+      />
       <Toolbar
         presetNames={presets.map((preset) => preset.name)}
         hasDocument={doc !== null}
+        busy={busy}
         mode={editor.mode}
         onLoadPreset={loadPreset}
-        onImportExternal={(file) => openFile('匯入外部 JSON', file, openExternalGraph)}
-        onSave={save}
-        onLoadSaved={(file) => openFile('載入儲存檔', file, openSavedDocument)}
-        onAutoLayout={() => doc && open('自動排版', () => runAutoLayout(doc))}
+        onImportExternal={(source) => runFileOperation('匯入外部 JSON', () => readFile(source, true))}
+        onSave={() => save()}
+        onLoadSaved={openDocument}
+        onAutoLayout={autoLayout}
         onFitView={() => doc && editor.fitToView(doc)}
         onModeChange={editor.setMode}
       />
-      <main className="app-main">
+      <main className="app-main" inert={busy}>
         <section className="canvas-area">
           <DiagramCanvas
             svgRef={editor.svgRef}
@@ -121,7 +233,7 @@ export function App() {
             pendingSource={editor.pendingSource}
             handlers={editor.handlers}
           />
-          {!doc && <p className="canvas-hint">載入範例或匯入外部 JSON 開始</p>}
+          {!doc && <p className="canvas-hint">建立新圖、開啟存檔、載入範例或匯入外部 JSON</p>}
           {editor.menu && (
             <div className="context-menu" role="menu" style={{ left: editor.menu.x, top: editor.menu.y }}>
               <button type="button" role="menuitem" onClick={editor.runMenuAction}>
@@ -138,6 +250,19 @@ export function App() {
         </span>
         <span className="mode-hint">{modeHint}</span>
       </footer>
+      {pendingChange && (
+        <UnsavedChangesDialog
+          name={name}
+          busy={busy}
+          error={saveError}
+          onSave={() => save(false, pendingChange)}
+          onDiscard={() => {
+            setPendingChange(null);
+            pendingChange();
+          }}
+          onCancel={() => setPendingChange(null)}
+        />
+      )}
     </div>
   );
 }

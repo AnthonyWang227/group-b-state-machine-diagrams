@@ -4,11 +4,12 @@ import type { Mode } from '../editor/useDiagramInteraction';
 export interface ToolbarProps {
   presetNames: string[];
   hasDocument: boolean;
+  busy: boolean;
   mode: Mode;
   onLoadPreset: (index: number) => void;
   onImportExternal: (file: File) => void;
   onSave: () => void;
-  onLoadSaved: (file: File) => void;
+  onLoadSaved: () => void;
   onAutoLayout: () => void;
   onFitView: () => void;
   onModeChange: (mode: Mode) => void;
@@ -42,7 +43,7 @@ export function Toolbar(props: ToolbarProps) {
   const toggle = (mode: Mode) => props.onModeChange(props.mode === mode ? 'select' : mode);
 
   return (
-    <nav className="toolbar" aria-label="工具列">
+    <nav className="toolbar" aria-label="工具列" inert={props.busy}>
       <div className="toolbar-group">
         <select aria-label="範例" value={preset} onChange={(event) => setPreset(Number(event.target.value))}>
           {props.presetNames.map((name, index) => (
@@ -60,7 +61,9 @@ export function Toolbar(props: ToolbarProps) {
         <button type="button" onClick={props.onSave} disabled={!props.hasDocument}>
           Save JSON
         </button>
-        <FileButton label="Load Saved JSON" onFile={props.onLoadSaved} />
+        <button type="button" onClick={props.onLoadSaved}>
+          Load Saved JSON
+        </button>
       </div>
       <div className="toolbar-group">
         <button type="button" onClick={props.onAutoLayout} disabled={!props.hasDocument}>

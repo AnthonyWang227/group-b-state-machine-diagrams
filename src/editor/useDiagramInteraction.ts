@@ -45,6 +45,7 @@ export function useDiagramInteraction(
   doc: StateMachineDocument | null,
   setDoc: (doc: StateMachineDocument) => void,
   notify: (message: string) => void,
+  interactionBlocked: boolean,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -90,6 +91,12 @@ export function useDiagramInteraction(
   // Drags are tracked on window so they continue outside the canvas. (Pointer
   // capture would retarget the click/dblclick events that edges rely on.)
   useEffect(() => {
+    if (interactionBlocked) {
+      drag.current = null;
+      draggingDocRef.current = false;
+      setIsDragging(false);
+      return;
+    }
     const apply = (event: PointerEvent) => {
       const current = drag.current;
       if (!current) return;
@@ -143,10 +150,11 @@ export function useDiagramInteraction(
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', abort);
     };
-  }, [setDoc]);
+  }, [setDoc, interactionBlocked]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (interactionBlocked) return;
       if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
       if (event.key === 'Escape') {
         reset();
@@ -161,7 +169,7 @@ export function useDiagramInteraction(
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selection, deleteWaypoint, reset]);
+  }, [selection, deleteWaypoint, reset, interactionBlocked]);
 
   // React registers wheel listeners as passive, which cannot stop page scroll/zoom.
   useEffect(() => {
