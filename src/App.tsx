@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { backend } from './editor/backend';
 import { isFilePickerCancelled, pickDocumentFile, writeDocumentFile, type DocumentFile } from './editor/browserFiles';
 import { DiagramCanvas } from './editor/DiagramCanvas';
+import { captureDrawing, printDrawing, type OutputScope } from './editor/diagramOutput';
 import { openPreset, presets } from './editor/presets';
 import {
   openExternalGraph,
@@ -11,6 +12,7 @@ import {
 } from './editor/session';
 import { useDiagramInteraction } from './editor/useDiagramInteraction';
 import type { LayoutComparison, LayoutMetrics, StateMachineDocument } from './types/graph';
+import { DiagramOutputDialog, type OutputAction } from './ui/DiagramOutputDialog';
 import { FileMenu } from './ui/FileMenu';
 import { MetricsPanel } from './ui/MetricsPanel';
 import { Toolbar } from './ui/Toolbar';
@@ -28,13 +30,14 @@ export function App() {
   const [pendingChange, setPendingChange] = useState<(() => void) | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [outputAction, setOutputAction] = useState<OutputAction | null>(null);
   const operationInProgress = useRef(false);
   const openInput = useRef<HTMLInputElement>(null);
   const dirty = doc !== savedDoc;
   const [comparison, setComparison] = useState<LayoutComparison | null>(null);
   const [status, setStatus] = useState({ text: '載入範例或匯入 JSON 開始。', isError: false });
   const notify = useCallback((text: string) => setStatus({ text, isError: false }), []);
-  const editor = useDiagramInteraction(doc, setDoc, notify, busy || pendingChange !== null);
+  const editor = useDiagramInteraction(doc, setDoc, notify, busy || pendingChange !== null || outputAction !== null);
   const lastMetrics = useRef<LayoutMetrics | null>(null);
   // Defer O(E^2) metric recomputation while actively dragging so large graphs stay responsive.
   const metrics = useMemo(() => {
@@ -172,6 +175,24 @@ export function App() {
     }
   };
 
+  const outputDiagram = (action: OutputAction, scope: OutputScope) => {
+    setOutputAction(null);
+    return runFileOperation(action === 'print' ? '列印' : '匯出 PDF', async () => {
+      const canvas = editor.svgRef.current;
+      if (!canvas) return;
+      const drawing = captureDrawing(canvas, editor.viewport, scope);
+      const outputName = `${name.replace(/\.json$/i, '')}-${scope === 'entire' ? 'entire' : 'current-view'}`;
+      if (action === 'print') {
+        await printDrawing(drawing, outputName);
+        notify('已開啟列印介面。');
+      } else {
+        const { exportDrawingPdf } = await import('./editor/diagramPdf');
+        await exportDrawingPdf(drawing, `${outputName}.pdf`);
+        notify(`已匯出 ${outputName}.pdf。`);
+      }
+    });
+  };
+
   const modeHint =
     editor.mode === 'add-state'
       ? '點畫布放置新狀態（Esc 取消）'
@@ -196,6 +217,8 @@ export function App() {
         onClose={closeDocument}
         onSave={() => save()}
         onSaveAs={() => save(true)}
+        onPrint={() => setOutputAction('print')}
+        onExportPdf={() => setOutputAction('pdf')}
       />
       <input
         ref={openInput}
@@ -261,6 +284,13 @@ export function App() {
             pendingChange();
           }}
           onCancel={() => setPendingChange(null)}
+        />
+      )}
+      {outputAction && (
+        <DiagramOutputDialog
+          action={outputAction}
+          onConfirm={(scope) => outputDiagram(outputAction, scope)}
+          onCancel={() => setOutputAction(null)}
         />
       )}
     </div>

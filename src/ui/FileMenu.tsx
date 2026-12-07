@@ -10,6 +10,8 @@ interface FileMenuProps {
   onClose: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onPrint: () => void;
+  onExportPdf: () => void;
 }
 
 export function FileMenu(props: FileMenuProps) {
@@ -64,6 +66,9 @@ export function FileMenu(props: FileMenuProps) {
           <hr />
           <button type="button" disabled={documentDisabled} onClick={() => invoke(props.onSave)}>Save</button>
           <button type="button" disabled={documentDisabled} onClick={() => invoke(props.onSaveAs)}>Save As...</button>
+          <hr />
+          <button type="button" disabled={documentDisabled} onClick={() => invoke(props.onPrint)}>Print...</button>
+          <button type="button" disabled={documentDisabled} onClick={() => invoke(props.onExportPdf)}>Export to PDF...</button>
         </div>
       </div>
       {props.name && (

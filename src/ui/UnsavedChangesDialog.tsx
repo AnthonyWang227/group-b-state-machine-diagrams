@@ -21,7 +21,7 @@ export function UnsavedChangesDialog(props: UnsavedChangesDialogProps) {
   return (
     <dialog
       ref={ref}
-      className="unsaved-dialog"
+      className="document-dialog"
       aria-labelledby="unsaved-title"
       aria-describedby="unsaved-message"
       onCancel={(event) => {
