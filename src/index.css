@@ -51,7 +51,7 @@ body {
   min-width: 9rem;
 }
 
-.file-commands hr {
+.context-menu hr {
   border: 0;
   border-top: 1px solid #e5e7eb;
   margin: 0.25rem;
@@ -227,6 +227,14 @@ button:disabled {
 
 .context-menu button:hover {
   background: #eef2ff;
+}
+
+.submachine-menu {
+  max-width: 100%;
+}
+
+.submachine-menu button {
+  white-space: normal;
 }
 
 /* Diagram */

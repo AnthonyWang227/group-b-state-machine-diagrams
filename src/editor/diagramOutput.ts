@@ -55,10 +55,10 @@ export function fitOutputPage(bounds: Box) {
   };
 }
 
-/** Capture the actual rendered SVG so layout, zoom and hierarchy all match the editor. */
-export function captureDrawing(source: SVGSVGElement, view: Viewport, scope: OutputScope): OutputDrawing {
+/** Capture a rendered SVG. A supplied viewport limits the output to the on-screen rectangle. */
+export function captureDrawing(source: SVGSVGElement, view?: Viewport): OutputDrawing {
   const { width, height } = source.getBoundingClientRect();
-  if (width <= 0 || height <= 0) throw new Error('圖形畫布目前無法輸出。');
+  if (view && (width <= 0 || height <= 0)) throw new Error('圖形畫布目前無法輸出。');
 
   const svg = source.cloneNode(true) as SVGSVGElement;
   const drawing = svg.querySelector<SVGGElement>(':scope > g');
@@ -73,16 +73,18 @@ export function captureDrawing(source: SVGSVGElement, view: Viewport, scope: Out
 
   document.body.append(svg);
   try {
-    const visible = viewportBounds(view, width, height);
-    const bounds = scope === 'entire' && drawing.children.length ? pad(drawing.getBBox(), ENTIRE_PADDING) : visible;
+    const visible = view ? viewportBounds(view, width, height) : null;
+    const bounds = visible ?? (drawing.children.length
+      ? pad(drawing.getBBox(), ENTIRE_PADDING)
+      : { x: 0, y: 0, width: Math.max(width, 1), height: Math.max(height, 1) });
     const nonAsciiLabels: OutputDrawing['nonAsciiLabels'] = [];
     // Read geometry and styles before updating attributes to avoid forcing layout for each shape.
     const appearances = Array.from(svg.querySelectorAll<SVGGraphicsElement>('rect, circle, path, text'), (shape) => {
       const style = getComputedStyle(shape);
       const isText = shape instanceof SVGTextElement;
       const inDiagram = drawing.contains(shape);
-      if (inDiagram && scope === 'current' &&
-          !overlaps(pad(shape.getBBox(), shape.hasAttribute('marker-end') ? 12 : 2), bounds)) {
+      if (visible && inDiagram &&
+          !overlaps(pad(shape.getBBox(), shape.hasAttribute('marker-end') ? 12 : 2), visible)) {
         return { shape, attributes: null };
       }
 

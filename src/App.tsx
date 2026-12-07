@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { backend } from './editor/backend';
 import { isFilePickerCancelled, pickDocumentFile, writeDocumentFile, type DocumentFile } from './editor/browserFiles';
 import { DiagramCanvas } from './editor/DiagramCanvas';
-import { captureDrawing, printDrawing, type OutputScope } from './editor/diagramOutput';
+import { captureDrawing, printDrawing, type OutputDrawing, type OutputScope } from './editor/diagramOutput';
 import { openPreset, presets } from './editor/presets';
 import {
   openExternalGraph,
@@ -10,11 +10,13 @@ import {
   runAutoLayout,
   type OpenedDocument,
 } from './editor/session';
+import { captureSubmachine } from './editor/submachineOutput';
 import { useDiagramInteraction } from './editor/useDiagramInteraction';
 import type { LayoutComparison, LayoutMetrics, StateMachineDocument } from './types/graph';
 import { DiagramOutputDialog, type OutputAction } from './ui/DiagramOutputDialog';
 import { FileMenu } from './ui/FileMenu';
 import { MetricsPanel } from './ui/MetricsPanel';
+import { SubmachineMenu } from './ui/SubmachineMenu';
 import { Toolbar } from './ui/Toolbar';
 import { UnsavedChangesDialog } from './ui/UnsavedChangesDialog';
 
@@ -175,13 +177,10 @@ export function App() {
     }
   };
 
-  const outputDiagram = (action: OutputAction, scope: OutputScope) => {
-    setOutputAction(null);
-    return runFileOperation(action === 'print' ? '列印' : '匯出 PDF', async () => {
-      const canvas = editor.svgRef.current;
-      if (!canvas) return;
-      const drawing = captureDrawing(canvas, editor.viewport, scope);
-      const outputName = `${name.replace(/\.json$/i, '')}-${scope === 'entire' ? 'entire' : 'current-view'}`;
+  const runOutput = (action: OutputAction, capture: () => { drawing: OutputDrawing; suffix: string }) =>
+    runFileOperation(action === 'print' ? '列印' : '匯出 PDF', async () => {
+      const { drawing, suffix } = capture();
+      const outputName = `${name.replace(/\.json$/i, '')}-${suffix}`;
       if (action === 'print') {
         await printDrawing(drawing, outputName);
         notify('已開啟列印介面。');
@@ -190,6 +189,28 @@ export function App() {
         await exportDrawingPdf(drawing, `${outputName}.pdf`);
         notify(`已匯出 ${outputName}.pdf。`);
       }
+    });
+
+  const outputDiagram = (action: OutputAction, scope: OutputScope) => {
+    setOutputAction(null);
+    return runOutput(action, () => {
+      const canvas = editor.svgRef.current;
+      if (!canvas) throw new Error('找不到可供輸出的圖形。');
+      return {
+        drawing: captureDrawing(canvas, scope === 'current' ? editor.viewport : undefined),
+        suffix: scope === 'entire' ? 'entire' : 'current-view',
+      };
+    });
+  };
+
+  const outputSubmachine = (action: OutputAction) => {
+    if (!doc || !editor.menu) return;
+    const { regionId } = editor.menu;
+    editor.dismissMenu();
+    return runOutput(action, () => {
+      const { drawing, label } = captureSubmachine(doc, regionId);
+      const safeLabel = label.replace(/[<>:"/\\|?*]/g, '-').trim();
+      return { drawing, suffix: `submachine-${safeLabel || 'region'}` };
     });
   };
 
@@ -258,11 +279,13 @@ export function App() {
           />
           {!doc && <p className="canvas-hint">建立新圖、開啟存檔、載入範例或匯入外部 JSON</p>}
           {editor.menu && (
-            <div className="context-menu" role="menu" style={{ left: editor.menu.x, top: editor.menu.y }}>
-              <button type="button" role="menuitem" onClick={editor.runMenuAction}>
-                {editor.menu.collapse ? 'Collapse Region' : 'Expand Region'}
-              </button>
-            </div>
+            <SubmachineMenu
+              menu={editor.menu}
+              onToggleRegion={editor.runMenuAction}
+              onDismiss={editor.dismissMenu}
+              onPrint={() => outputSubmachine('print')}
+              onExportPdf={() => outputSubmachine('pdf')}
+            />
           )}
         </section>
         <MetricsPanel current={metrics} comparison={comparison} />

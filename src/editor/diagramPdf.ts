@@ -41,6 +41,12 @@ async function rasterizeLabel({ text, bounds }: OutputDrawing['nonAsciiLabels'][
 export async function exportDrawingPdf(drawing: OutputDrawing, filename: string) {
   // Keep concurrent canvas allocations bounded when many labels need fallback fonts.
   for (const label of drawing.nonAsciiLabels) await rasterizeLabel(label);
+  for (const label of drawing.svg.querySelectorAll('text')) {
+    // Map the editor’s system sans-serif and semibold headings to built-in PDF fonts.
+    const weight = Number(label.getAttribute('font-weight'));
+    label.setAttribute('font-family', 'sans-serif');
+    label.setAttribute('font-weight', weight >= 600 ? 'bold' : 'normal');
+  }
   const arrow = drawing.svg.querySelector('marker[markerUnits="userSpaceOnUse"]');
   const edge = drawing.svg.querySelector('[marker-end]');
   const strokeWidth = Number.parseFloat(edge?.getAttribute('stroke-width') ?? '');

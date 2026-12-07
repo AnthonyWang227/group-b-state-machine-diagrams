@@ -18,11 +18,11 @@ export interface CanvasHandlers {
 
 export interface DiagramCanvasProps {
   graph: VisibleGraph;
-  viewport: Viewport;
-  selection: Selection | null;
-  mode: Mode;
-  pendingSource: string | null;
-  handlers: CanvasHandlers;
+  viewport?: Viewport;
+  selection?: Selection | null;
+  mode?: Mode;
+  pendingSource?: string | null;
+  handlers?: CanvasHandlers;
   svgRef?: Ref<SVGSVGElement>;
 }
 
@@ -58,23 +58,23 @@ function ArrowHead({ id }: { id: string }) {
 
 export function DiagramCanvas({
   graph,
-  viewport,
+  viewport = { x: 0, y: 0, scale: 1 },
   selection,
-  mode,
+  mode = 'select',
   pendingSource,
   handlers,
   svgRef,
 }: DiagramCanvasProps) {
   const edges = drawEdges(graph);
   const selectedEdge = selection?.type === 'edge' ? edges.find((item) => item.edge.id === selection.id) : undefined;
-  const showHandles = mode === 'select' && selectedEdge && !selectedEdge.edge.isRedirected;
+  const showHandles = handlers && mode === 'select' && selectedEdge && !selectedEdge.edge.isRedirected;
 
   return (
     <svg
       ref={svgRef}
       className={`diagram-canvas mode-${mode}`}
-      onPointerDown={handlers.onBackgroundPointerDown}
-      onContextMenu={handlers.onBackgroundContextMenu}
+      onPointerDown={handlers?.onBackgroundPointerDown}
+      onContextMenu={handlers?.onBackgroundContextMenu}
     >
       <defs>
         <ArrowHead id="arrow" />
@@ -86,7 +86,7 @@ export function DiagramCanvas({
             key={region.id}
             className="region"
             data-region-id={region.id}
-            onContextMenu={(event) => handlers.onRegionContextMenu(event, region.id)}
+            onContextMenu={(event) => handlers?.onRegionContextMenu(event, region.id)}
           >
             <rect
               x={region.x}
@@ -110,13 +110,13 @@ export function DiagramCanvas({
               key={edge.id}
               className={classes('edge', selected && 'selected', edge.isRedirected && 'redirected')}
               data-edge-id={edge.id}
-              onPointerDown={(event) => handlers.onEdgePointerDown(event, edge)}
-              onDoubleClick={(event) => handlers.onEdgeDoubleClick(event, edge)}
+              onPointerDown={(event) => handlers?.onEdgePointerDown(event, edge)}
+              onDoubleClick={(event) => handlers?.onEdgeDoubleClick(event, edge)}
             >
               <title>{`${edge.originalSource} → ${edge.originalTarget}${edge.label ? `：${edge.label}` : ''}`}</title>
               <path className="edge-line" d={path} markerEnd={`url(#${selected ? 'arrow-selected' : 'arrow'})`} />
               {/* Wide invisible stroke so thin lines are easy to hit at any zoom. */}
-              <path className="edge-hit" d={path} strokeWidth={14 / viewport.scale} />
+              {handlers && <path className="edge-hit" d={path} strokeWidth={14 / viewport.scale} />}
             </g>
           );
         })}
@@ -135,8 +135,8 @@ export function DiagramCanvas({
                 pendingSource === node.id && 'pending',
               )}
               data-node-id={node.id}
-              onPointerDown={(event) => handlers.onNodePointerDown(event, node)}
-              onContextMenu={(event) => handlers.onNodeContextMenu(event, node)}
+              onPointerDown={(event) => handlers?.onNodePointerDown(event, node)}
+              onContextMenu={(event) => handlers?.onNodeContextMenu(event, node)}
             >
               <title>{`${label} (${Math.round(node.x)}, ${Math.round(node.y)})`}</title>
               {node.kind === 'collapsed-region' ? (
@@ -170,9 +170,9 @@ export function DiagramCanvas({
               cy={point.y}
               r={6 / viewport.scale}
               onPointerDown={(event) =>
-                handlers.onWaypointPointerDown(event, selectedEdge.edge, selectedEdge.waypoints, index)
+                handlers?.onWaypointPointerDown(event, selectedEdge.edge, selectedEdge.waypoints, index)
               }
-              onContextMenu={(event) => handlers.onWaypointContextMenu(event, selectedEdge.edge, index)}
+              onContextMenu={(event) => handlers?.onWaypointContextMenu(event, selectedEdge.edge, index)}
             />
           ))}
       </g>

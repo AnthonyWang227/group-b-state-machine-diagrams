@@ -316,6 +316,7 @@ export function useDiagramInteraction(
     pendingSource,
     selection,
     menu,
+    dismissMenu: () => setMenu(null),
     runMenuAction,
     handlers,
     fitToView,
