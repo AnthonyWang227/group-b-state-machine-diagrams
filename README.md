@@ -1,4 +1,4 @@
-# State Machine Diagram Layout Editor — Group M
+# State Machine Diagram Layout Editor — Group B
 
 一套以 **TypeScript + React + 原生 SVG** 實作的 **狀態機圖智慧自動排版與互動式編輯系統**。系統採用 `Underlying Graph` 與 `Visible Graph` 分離架構，結合 Sugiyama 分層排版、A* 網格繞障、巢狀區域收合／展開、JSON 原樣存讀還原與即時量化指標對比面板。
 
