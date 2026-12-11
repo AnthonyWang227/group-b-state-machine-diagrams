@@ -165,7 +165,7 @@ npm run dev
 
 ## 團隊分工與系統邊界
 
-### 團隊分工（Group M）
+### 團隊分工（Group B）
 - **P01 Arthur**：資料模型（`src/types/`, `src/model/`）、獨立指標評估（`src/metrics/`）、測試圖集（`fixtures/`）與整合驗證
 - **P02 Bin**：自動排版與路由引擎（`src/layout/`）
 - **P03 Itaer**：互動式 SVG 編輯器與介面（`src/editor/`, `src/ui/`, `src/App.tsx`）
